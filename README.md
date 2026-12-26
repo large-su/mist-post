@@ -4,6 +4,8 @@
 
 [打开试玩](https://large-su.github.io/mist-post/) · 下载 `index.html` 也能离线运行。游戏没有登录、广告或联网依赖。
 
+[Play Mist Post · Island Routes in English](https://large-su.github.io/mist-post/night/). This separate game features 24 navigation puzzles. Deliver the numbered letters in order and reach the lighthouse on your last move. Tap adjacent tiles, drag from the boat or use the arrow keys. Solved charts are saved locally when browser storage is available.
+
 点击桌上的物件收集线索。再次点击邮袋中的物件，可以翻看笔记。收齐三件后核对船班记录，选出目的地。也可以用 Tab 在可操作的物件间切换，用回车或空格确认。
 
 ## 场景制作
