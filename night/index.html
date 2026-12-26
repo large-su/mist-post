@@ -402,6 +402,52 @@ if(typeof module!=='undefined')module.exports={bearings,tail,shift,progress,chec
 
 
 'use strict';
+// Each solved chart has a separate key. Two open pages never replace each
+// other's list, even when their wins happen before either storage event.
+function atlasLog(access,count){
+  const legacy='mist-post-island-routes-v1', prefix=legacy+'-chart-';
+  const solved=new Set(), pending=new Set();
+  let unavailable=false;
+  const valid=n=>Number.isInteger(n)&&n>=0&&n<count;
+  function reload(){
+    const next=new Set(pending);
+    try{
+      const db=access();
+      const raw=db.getItem(legacy);
+      if(raw){
+        let list;
+        try{list=JSON.parse(raw);}catch{} // A bad legacy list cannot spoil new marks.
+        if(Array.isArray(list))for(const n of list)if(valid(n))next.add(n);
+      }
+      for(let n=0;n<count;n++){
+        if(db.getItem(prefix+n)==='1'){next.add(n);pending.delete(n);}
+      }
+      solved.clear();
+      for(const n of next)solved.add(n);
+      unavailable=false;
+    }catch{unavailable=true;}
+  }
+  function mark(n){
+    if(!valid(n))throw RangeError('Chart number outside the atlas.');
+    solved.add(n);
+    pending.add(n);
+    try{
+      access().setItem(prefix+n,'1');
+      pending.delete(n);
+    }catch{unavailable=true;}
+    reload();
+  }
+  function update(key){
+    if(key!==null&&key!==legacy&&!key.startsWith(prefix))return false;
+    reload();
+    return true;
+  }
+  reload();
+  return {solved,mark,update,get memoryOnly(){return unavailable||pending.size>0;}};
+}
+if(typeof module!=='undefined' && module.exports)module.exports=atlasLog;
+
+'use strict';
 const chapters=['Shelter Bay','The Narrows','Outer Isles'];
 const titles=[
   'First Delivery','Crescent Quay','Twin Lanterns','Driftwood Bay',
@@ -416,12 +462,7 @@ const board=Q('#cells'), sea=Q('#sea'), ship=Q('.sail');
 const pad=n=>String(n).padStart(2,'0');
 const icon=(id,cls='',angle=0)=>'<svg aria-hidden="true" class="'+cls+'" style="transform:rotate('+angle+'deg)"><use href="#'+id+'"/></svg>';
 const words={N:'up',E:'right',S:'down',W:'left'};
-const storeKey='mist-post-island-routes-v1';
-let completed=new Set(), memoryOnly=false;
-try{
-  const old=JSON.parse(localStorage.getItem(storeKey)||'[]');
-  if(Array.isArray(old))completed=new Set(old.filter(n=>Number.isInteger(n)&&n>=0&&n<charts.length));
-}catch{memoryOnly=true;}
+const atlas=atlasLog(()=>localStorage,charts.length), completed=atlas.solved;
 let chart,index,route,tiles,target=-1,pointer=null,hovered=-1;
 let effects=false, context;
 function splash(kind) {
@@ -467,9 +508,7 @@ function setProgress(){
   Q('#log').textContent=completed.size+' / '+charts.length+' solved';
 }
 function storeWin(){
-  completed.add(index);
-  try{localStorage.setItem(storeKey,JSON.stringify([...completed]));}
-  catch{memoryOnly=true;}
+  atlas.mark(index);
   setProgress();
 }
 function idOf(tile){return Number(tile.dataset.id);}
@@ -571,13 +610,16 @@ function loadChart(number){
   ship.getBoundingClientRect();
   ship.style.transition='';
 }
-function finish(){
-  storeWin();
+function victoryText(){
   const all=completed.size===charts.length;
   Q('#winNo').textContent='Chart '+pad(index+1)+' · '+titles[index];
   Q('#congratulations').textContent=all?'Every light is on!':'Right on time!';
   Q('#recap').textContent=all?'All 24 routes are complete. Every island has its mail.':chart.mail.length+(chart.mail.length===1?' letter':' letters')+' delivered in '+chart.budget+' moves. '+completed.size+' of '+charts.length+' charts solved.';
   Q('#next').textContent=all?'See the atlas':index===charts.length-1?'Find an open route':'Next chart →';
+}
+function finish(){
+  storeWin();
+  victoryText();
   Q('#success').showModal();
   Q('#next').focus({preventScroll:true});
 }
@@ -623,6 +665,21 @@ function hint(){
   if(back) say('Undo '+back+(back===1?' move':' moves')+' to the marked tile, then try another turn.','tip');
   else say('Try moving '+words[bearings.find(d=>shift(chart,tail(route),d)===cell)]+' to the marked tile.','tip');
 }
+function paintAtlas(){
+  Q('#chapters').querySelectorAll('button').forEach((b,i)=>{
+    const done=completed.has(i);
+    b.setAttribute('aria-label','Chart '+(i+1)+', '+titles[i]+(done?', solved':''));
+    b.classList.toggle('cleared',done);
+    b.innerHTML=pad(i+1)+(done?icon('tally','icon'):'');
+  });
+  Q('#saveNote').textContent=atlas.memoryOnly?'All charts are open. Some progress will last for this visit only.':'All charts are open. Solved charts are marked on this device.';
+}
+window.addEventListener('storage',e=>{
+  if(!atlas.update(e.key))return;
+  setProgress();
+  if(Q('#levels').open)paintAtlas();
+  if(tail(route)===chart.end)victoryText();
+});
 function showCharts(){
   const box=Q('#chapters');
   box.replaceChildren();
@@ -633,17 +690,14 @@ function showCharts(){
     set.className='set';
     for(let i=k*8;i<(k+1)*8;i++){
       const b=document.createElement('button');
-      b.textContent=pad(i+1);
       b.title=titles[i];
-      b.setAttribute('aria-label','Chart '+(i+1)+', '+titles[i]+(completed.has(i)?', solved':''));
       if(i===index)b.setAttribute('aria-current','true');
-      if(completed.has(i)){b.className='cleared';b.innerHTML+=icon('tally','icon');}
       b.onclick=()=>loadChart(i);
       set.append(b);
     }
     box.append(title,set);
   });
-  Q('#saveNote').textContent=memoryOnly?'All charts are open. This browser keeps progress for this visit only.':'All charts are open. Solved charts are marked on this device.';
+  paintAtlas();
   Q('#levels').showModal();
 }
 Q('#book').onclick=showCharts;
